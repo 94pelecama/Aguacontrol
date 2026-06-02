@@ -1,0 +1,1191 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="AguaControl">
+<meta name="theme-color" content="#15803d">
+<title>AguaControl</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+body{font-family:'Segoe UI',system-ui,sans-serif;background:#f8fafc;color:#1e293b;min-height:100vh}
+input,select,textarea,button{font-family:inherit;font-size:14px}
+.card{background:white;border-radius:12px;border:1px solid #e2e8f0;padding:14px}
+.btn{border:none;border-radius:8px;padding:10px 16px;font-weight:600;cursor:pointer;font-size:14px}
+.btn-green{background:#16a34a;color:white}
+.btn-gray{background:#f1f5f9;color:#374151;border:1px solid #e2e8f0}
+.btn-red{background:#fff1f2;color:#dc2626;border:1px solid #fca5a5}
+.inp{width:100%;padding:9px 11px;border:1px solid #d1d5db;border-radius:8px;outline:none}
+.inp:focus{border-color:#16a34a;box-shadow:0 0 0 2px rgba(22,163,74,.15)}
+.lbl{font-size:12px;font-weight:600;color:#374151;display:block;margin-bottom:4px}
+.chip{display:inline-block;padding:2px 8px;border-radius:20px;font-size:11px;font-weight:600}
+.modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;z-index:100;padding:12px}
+.modal{background:white;border-radius:16px;padding:22px;width:100%;max-width:520px;max-height:92vh;overflow-y:auto}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th{padding:8px 10px;text-align:left;background:#f8fafc;color:#6b7280;font-weight:600;font-size:11px;border-bottom:1px solid #e2e8f0;white-space:nowrap}
+td{padding:7px 10px;border-bottom:1px solid #f1f5f9;vertical-align:middle}
+.tab-btn{padding:10px 14px;border:none;border-bottom:3px solid transparent;background:transparent;cursor:pointer;font-weight:500;color:#64748b;font-size:13px;white-space:nowrap}
+.tab-btn.active{border-bottom-color:#16a34a;color:#16a34a;font-weight:700}
+.offline-bar{background:#fee2e2;color:#b91c1c;padding:6px 14px;font-size:12px;font-weight:600;text-align:center}
+.pending-bar{background:#fef9c3;color:#92400e;padding:6px 14px;font-size:12px;font-weight:600;text-align:center}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+// ═══════════════════════════════════════════════════════
+//  CONFIG
+// ═══════════════════════════════════════════════════════
+const SURL = "https://gcqlgprwuqghuotlsibj.supabase.co";
+const SKEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFtem1icnhreXJybmZ4eHdwemFzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODAyMTA3OTAsImV4cCI6MjA5NTc4Njc5MH0.IEhpQyFWvXJvdyZVHcUiPEcZHqeF7AsO86U7I5ZXSJM";
+const SEED = [];
+
+const EQS = ["9.1","9.2","9.3","9.4","9.5","10.1","10.2","10.3","10.4","10.5","11.1","11.2","11.3","11.4","11.5","12.1","12.2","12.3","12.4","12.5","13.1","13.2","13.3","13.4","13.5","14.1","14.2","14.3","14.4","14.5","15.1","15.2","15.3","15.4","15.5","16.1","16.2","16.3","16.4","16.5","17.1","17.2","17.3","17.4","17.5","18.1","18.2","18.3","18.4","18.5","19.1","19.2","19.3","19.4","19.5","20.1","20.2","20.3","20.4","20.5"];
+const TIPOS = ["purga","purga (pig)","instalación de flushing","flushing","revisión de mangueras","cero fugas","C.U.","recojo de flushing","recojo de manguera","tendido de manguera","otro"];
+const PURGAS = ["purga","purga (pig)","instalación de flushing","flushing"];
+const SIN_DIAS = ["recojo de manguera","tendido de manguera","instalación de flushing","recojo de flushing","revisión de mangueras","cero fugas"];
+const ADMIN_EMAIL = "94pelecama@gmail.com";
+const ADMIN_PASS  = "1234";
+
+const hoy = () => new Date().toISOString().split("T")[0];
+const diffD = (a,b) => Math.floor((new Date(b)-new Date(a))/86400000);
+const g = id => document.getElementById(id);
+const v = id => g(id)?.value||"";
+
+// ═══════════════════════════════════════════════════════
+//  SUPABASE
+// ═══════════════════════════════════════════════════════
+const H = {"Content-Type":"application/json","apikey":SKEY,"Authorization":"Bearer "+SKEY};
+const sb = {
+  async get(t,q=""){
+    try{const r=await fetch(SURL+"/rest/v1/"+t+"?"+q,{headers:H});
+      const j=await r.json(); return Array.isArray(j)?j:[];}catch{return[];}
+  },
+  async upsert(t,d){
+    try{const r=await fetch(SURL+"/rest/v1/"+t,{
+      method:"POST",headers:{...H,"Prefer":"resolution=merge-duplicates"},
+      body:JSON.stringify(Array.isArray(d)?d:[d])});return r.ok;}catch{return false;}
+  },
+  async del(t,id){
+    try{await fetch(SURL+"/rest/v1/"+t+"?id=eq."+id,{method:"DELETE",headers:H});}catch{}
+  },
+  async patch(t,id,data){
+    try{await fetch(SURL+"/rest/v1/"+t+"?id=eq."+id,{
+      method:"PATCH",headers:{...H,"Prefer":"return=minimal"},body:JSON.stringify(data)});}catch{}
+  }
+};
+
+// ═══════════════════════════════════════════════════════
+//  OFFLINE QUEUE + LOCAL CACHE
+// ═══════════════════════════════════════════════════════
+const LS = {
+  g(k){try{return JSON.parse(localStorage.getItem(k));}catch{return null;}},
+  s(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch{}},
+  getQ(){return this.g("q")||[];},
+  addQ(op){const q=this.getQ();q.push(op);this.s("q",q);},
+  clearQ(){this.s("q",[]);}
+};
+
+// ═══════════════════════════════════════════════════════
+//  ESTADO GLOBAL
+// ═══════════════════════════════════════════════════════
+let APP = {
+  screen:"auth",   // auth | app
+  authMode:"login", // login | register
+  user:null,
+  records:[],
+  users:[],
+  notifs:[],
+  tab:"labores",
+  modal:null,
+  editRec:null,
+  fEq:"", fFecha:"", fLabor:"",
+  online:navigator.onLine,
+  seeded:false,
+  loading:false
+};
+const setApp = patch => { Object.assign(APP,patch); render(); };
+
+// ═══════════════════════════════════════════════════════
+//  CONVERT DB ↔ APP
+// ═══════════════════════════════════════════════════════
+const toApp = r => ({
+  id:r.id, tipo:r.tipo||"labor", fecha:r.fecha||"",
+  eqTr:r.eq_tr||"", labor:r.labor||"",
+  parcela:r.parcela||"", inhoff:r.inhoff||"",
+  promedio:r.promedio||"", caudal:r.caudal||"",
+  diasUltimaPurga:r.dias_ultima_purga||"",
+  notas:r.notas||"", creadoPor:r.creado_por||"",
+  filas:r.filas||null, extra:r.extra||null
+});
+const toDB = r => ({
+  id:r.id, tipo:r.tipo||"labor", fecha:r.fecha||"",
+  eq_tr:r.eqTr||"", labor:r.labor||"",
+  parcela:r.parcela||"", inhoff:r.inhoff||"",
+  promedio:r.promedio||"", caudal:r.caudal||"",
+  dias_ultima_purga:r.diasUltimaPurga||"",
+  notas:r.notas||"", creado_por:r.creadoPor||"",
+  filas:r.filas||null, extra:r.extra||null
+});
+
+// ═══════════════════════════════════════════════════════
+//  DATA LOADING
+// ═══════════════════════════════════════════════════════
+async function loadAll(){
+  if(APP.online){
+    const [recs,usrs] = await Promise.all([
+      sb.get("records","select=*&limit=5000&order=id.desc"),
+      sb.get("usuarios","select=*")
+    ]);
+    if(recs.length>0){
+      const mapped = recs.map(toApp);
+      LS.s("cache_recs", mapped);
+      LS.s("seeded","1");
+      setApp({records:mapped, users:Array.isArray(usrs)?usrs:[], seeded:true});
+    } else {
+      const cached = LS.g("cache_recs")||[];
+      setApp({records:cached, users:Array.isArray(usrs)?usrs:[], seeded:LS.g("seeded")==="1"});
+    }
+    loadNotifs();
+  } else {
+    const cached = LS.g("cache_recs")||[];
+    const cachedUsers = LS.g("cache_users")||[];
+    setApp({records:cached, users:cachedUsers});
+  }
+}
+
+async function loadNotifs(){
+  if(!APP.online) return;
+  const n = await sb.get("notificaciones","select=*&order=created_at.desc&limit=100");
+  if(n.length>0) setApp({notifs:n});
+}
+
+async function syncQueue(){
+  const q = LS.getQ();
+  if(!q.length || !APP.online) return;
+  for(const op of q){
+    if(op.t==="ups") await sb.upsert(op.tb, op.d);
+    else if(op.t==="del") await sb.del(op.tb, op.id);
+  }
+  LS.clearQ();
+  loadAll();
+}
+
+// ═══════════════════════════════════════════════════════
+//  GUARDAR / ELIMINAR REGISTRO
+// ═══════════════════════════════════════════════════════
+async function saveRecord(rec, isEdit){
+  // Si purga tiene mangueras → crear registro de mangueras automáticamente
+  if(PURGAS.includes(rec.labor) && rec.extra?.manguerasNoRiegan?.length>0){
+    const filas = rec.extra.manguerasNoRiegan.filter(f=>f.parcela&&f.cantidad).map(f=>({
+      parcela:f.parcela, fecha1:rec.fecha, fechaR:"", mangueras:String(f.cantidad), reparadas:"0"
+    }));
+    if(filas.length>0){
+      const mr = {id:Date.now()+1, tipo:"mangueras", fecha:rec.fecha, eqTr:rec.eqTr, filas, creadoPor:rec.creadoPor};
+      const newRecs = [...APP.records, mr];
+      LS.s("cache_recs", newRecs);
+      if(APP.online) await sb.upsert("records", toDB(mr));
+      else LS.addQ({t:"ups",tb:"records",d:toDB(mr)});
+    }
+  }
+  // Si revisión de mangueras → actualizar reparadas
+  if(rec.labor==="revisión de mangueras" && rec.extra?.reparaciones?.length>0){
+    for(const rep of rec.extra.reparaciones){
+      const mangRecs = APP.records.filter(r=>r.eqTr===rec.eqTr&&r.tipo==="mangueras");
+      for(const mr of mangRecs){
+        const updFilas = (mr.filas||[]).map(f=>{
+          if(f.parcela==rep.parcela){
+            const newR = Math.min(parseInt(f.mangueras)||0,(parseInt(f.reparadas)||0)+(parseInt(rep.cantidad)||0));
+            return {...f, reparadas:String(newR), fechaR:rec.fecha};
+          }
+          return f;
+        });
+        const updMR = {...mr, filas:updFilas};
+        APP.records = APP.records.map(r=>r.id===mr.id?updMR:r);
+        if(APP.online) await sb.upsert("records", toDB(updMR));
+        else LS.addQ({t:"ups",tb:"records",d:toDB(updMR)});
+      }
+    }
+  }
+  const newRecs = isEdit ? APP.records.map(r=>r.id===rec.id?rec:r) : [...APP.records, rec];
+  LS.s("cache_recs", newRecs);
+  setApp({records:newRecs, modal:null, editRec:null});
+  if(APP.online){
+    await sb.upsert("records", toDB(rec));
+    if(APP.user.role==="operador"){
+      const msg = "📋 "+APP.user.name+" → "+rec.labor+" | "+rec.eqTr+(rec.parcela?" P."+rec.parcela:"")+" | "+rec.fecha;
+      const notif = {id:Date.now(),mensaje:msg,leida:false,created_at:new Date().toISOString(),usuario:APP.user.name};
+      await sb.upsert("notificaciones", notif);
+      setApp({notifs:[notif,...APP.notifs]});
+    }
+  } else {
+    LS.addQ({t:"ups",tb:"records",d:toDB(rec)});
+  }
+}
+
+async function deleteRecord(id){
+  if(!confirm("¿Eliminar este registro?")) return;
+  const newRecs = APP.records.filter(r=>r.id!==id);
+  LS.s("cache_recs", newRecs);
+  setApp({records:newRecs});
+  if(APP.online) await sb.del("records", id);
+  else LS.addQ({t:"del",tb:"records",id});
+}
+
+// ═══════════════════════════════════════════════════════
+//  AUTH HELPERS
+// ═══════════════════════════════════════════════════════
+async function doLogin(email, pass){
+  const e = email.trim().toLowerCase(), p = pass.trim();
+  // Admin
+  if(e===ADMIN_EMAIL.toLowerCase() && p===ADMIN_PASS){
+    LS.s("session",{email:ADMIN_EMAIL,role:"admin",name:"Adael",eqs:[]});
+    setApp({user:{email:ADMIN_EMAIL,role:"admin",name:"Adael",eqs:[]}, screen:"app"});
+    loadAll();
+    return {ok:true};
+  }
+  // Buscar en usuarios locales primero
+  let found = APP.users.find(u=>u.email?.toLowerCase()===e && u.password===p);
+  // Si no encontrado localmente, buscar en Supabase
+  if(!found && APP.online){
+    const usrs = await sb.get("usuarios","email=eq."+encodeURIComponent(email.trim()));
+    if(usrs.length>0 && usrs[0].password===p) found = usrs[0];
+  }
+  if(found){
+    const session = {email:found.email,role:"operador",name:found.name,eqs:found.eqs||[]};
+    LS.s("session", session);
+    setApp({user:session, screen:"app"});
+    loadAll();
+    return {ok:true};
+  }
+  return {ok:false, msg:"Correo o contraseña incorrectos"};
+}
+
+async function doRegister(name, email, pass){
+  if(!name||!email||!pass) return {ok:false, msg:"Todos los campos son obligatorios"};
+  if(!email.includes("@")) return {ok:false, msg:"Correo no válido"};
+  // Verificar que no existe
+  const existing = APP.users.find(u=>u.email?.toLowerCase()===email.trim().toLowerCase());
+  if(existing) return {ok:false, msg:"Este correo ya está registrado"};
+  if(APP.online){
+    const check = await sb.get("usuarios","email=eq."+encodeURIComponent(email.trim()));
+    if(check.length>0) return {ok:false, msg:"Este correo ya está registrado"};
+  }
+  const newUser = {
+    id:Date.now(), name:name.trim(), email:email.trim().toLowerCase(),
+    username:email.split("@")[0].toLowerCase(),
+    password:pass.trim(), role:"operador", eqs:[]
+  };
+  const newUsers = [...APP.users, newUser];
+  LS.s("cache_users", newUsers);
+  if(APP.online) await sb.upsert("usuarios", newUser);
+  else LS.addQ({t:"ups",tb:"usuarios",d:newUser});
+  const session = {email:newUser.email, role:"operador", name:newUser.name, eqs:[]};
+  LS.s("session", session);
+  setApp({users:newUsers, user:session, screen:"app"});
+  loadAll();
+  return {ok:true};
+}
+
+// ═══════════════════════════════════════════════════════
+//  RENDER PRINCIPAL
+// ═══════════════════════════════════════════════════════
+function render(){
+  const root = g("root");
+  if(!root) return;
+  if(APP.screen==="auth"){ root.innerHTML = renderAuth(); bindAuth(); return; }
+  root.innerHTML = renderApp();
+  bindApp();
+}
+
+// ═══════════════════════════════════════════════════════
+//  PANTALLA AUTH (LOGIN / REGISTRO)
+// ═══════════════════════════════════════════════════════
+function renderAuth(){
+  const isLogin = APP.authMode==="login";
+  return `
+  <div style="min-height:100vh;background:linear-gradient(160deg,#052e16 0%,#15803d 100%);display:flex;align-items:center;justify-content:center;padding:16px">
+    <div style="background:white;border-radius:20px;padding:32px 28px;width:100%;max-width:380px;box-shadow:0 25px 60px rgba(0,0,0,.35)">
+      <div style="text-align:center;margin-bottom:6px;font-size:48px">🌿</div>
+      <h1 style="text-align:center;color:#14532d;font-size:22px;margin:0 0 4px">AguaControl</h1>
+      <p style="text-align:center;color:#64748b;font-size:12px;margin-bottom:24px">Sistema de Registro de Labores</p>
+
+      <!-- Tabs auth -->
+      <div style="display:flex;border-radius:10px;background:#f1f5f9;padding:3px;margin-bottom:22px">
+        <button onclick="setApp({authMode:'login'})" style="flex:1;padding:8px;border:none;border-radius:8px;cursor:pointer;font-weight:600;font-size:13px;
+          background:${isLogin?'white':'transparent'};color:${isLogin?'#15803d':'#64748b'};
+          box-shadow:${isLogin?'0 1px 3px rgba(0,0,0,.1)':'none'}">Ingresar</button>
+        <button onclick="setApp({authMode:'register'})" style="flex:1;padding:8px;border:none;border-radius:8px;cursor:pointer;font-weight:600;font-size:13px;
+          background:${!isLogin?'white':'transparent'};color:${!isLogin?'#15803d':'#64748b'};
+          box-shadow:${!isLogin?'0 1px 3px rgba(0,0,0,.1)':'none'}">Registrarse</button>
+      </div>
+
+      ${isLogin ? renderLoginForm() : renderRegisterForm()}
+
+      ${!APP.online?`<div style="margin-top:14px;text-align:center;font-size:11px;color:#94a3b8">🔴 Sin conexión — Solo admin puede ingresar offline</div>`:""}
+    </div>
+  </div>`;
+}
+
+function renderLoginForm(){
+  return `
+  <div>
+    <label class="lbl">Correo electrónico</label>
+    <input id="loginEmail" class="inp" type="email" placeholder="correo@gmail.com" style="margin-bottom:12px">
+    <label class="lbl">Contraseña</label>
+    <input id="loginPass" class="inp" type="password" placeholder="••••••••" style="margin-bottom:14px">
+    <div id="loginErr" style="color:#dc2626;font-size:12px;text-align:center;margin-bottom:10px;display:none"></div>
+    <button id="btnLogin" class="btn btn-green" style="width:100%;padding:11px;font-size:15px">Ingresar →</button>
+    <div style="margin-top:14px;background:#f0fdf4;border-radius:8px;padding:9px 12px;border:1px solid #bbf7d0;font-size:11px">
+      <b style="color:#15803d">Admin:</b> ${ADMIN_EMAIL} / 1234
+    </div>
+  </div>`;
+}
+
+function renderRegisterForm(){
+  return `
+  <div>
+    <label class="lbl">Nombre completo</label>
+    <input id="regName" class="inp" type="text" placeholder="Juan Pérez" style="margin-bottom:12px">
+    <label class="lbl">Correo electrónico</label>
+    <input id="regEmail" class="inp" type="email" placeholder="correo@gmail.com" style="margin-bottom:12px">
+    <label class="lbl">Contraseña</label>
+    <input id="regPass" class="inp" type="password" placeholder="Mínimo 4 caracteres" style="margin-bottom:14px">
+    <div id="regErr" style="color:#dc2626;font-size:12px;text-align:center;margin-bottom:10px;display:none"></div>
+    <button id="btnReg" class="btn btn-green" style="width:100%;padding:11px;font-size:15px">Crear cuenta →</button>
+    <p style="text-align:center;color:#94a3b8;font-size:11px;margin-top:12px">Al registrarte, el administrador podrá asignarte equipos</p>
+  </div>`;
+}
+
+function bindAuth(){
+  // Login
+  const doL = async()=>{
+    const res = await doLogin(v("loginEmail"), v("loginPass"));
+    if(!res.ok){ const e=g("loginErr"); if(e){e.textContent="⚠️ "+res.msg; e.style.display="block";} }
+  };
+  g("btnLogin")?.addEventListener("click", doL);
+  g("loginPass")?.addEventListener("keydown", e=>e.key==="Enter"&&doL());
+  g("loginEmail")?.addEventListener("keydown", e=>e.key==="Enter"&&g("loginPass")?.focus());
+  // Register
+  const doR = async()=>{
+    const res = await doRegister(v("regName"), v("regEmail"), v("regPass"));
+    if(!res.ok){ const e=g("regErr"); if(e){e.textContent="⚠️ "+res.msg; e.style.display="block";} }
+  };
+  g("btnReg")?.addEventListener("click", doR);
+  g("regPass")?.addEventListener("keydown", e=>e.key==="Enter"&&doR());
+}
+
+// ═══════════════════════════════════════════════════════
+//  APP PRINCIPAL
+// ═══════════════════════════════════════════════════════
+function renderApp(){
+  const {user,records,tab,fEq,fFecha,fLabor,online,seeded,notifs} = APP;
+  const isA = user.role==="admin";
+  const eqsU = (!isA&&user.eqs?.length>0) ? user.eqs : null;
+  const labs = records.filter(r=>r.tipo==="labor"||!r.tipo);
+  const mangs = records.filter(r=>r.tipo==="mangueras");
+  const totPend = mangs.reduce((s,r)=>s+(r.filas?.reduce((ss,f)=>ss+Math.max(0,(parseInt(f.mangueras)||0)-(parseInt(f.reparadas)||0)),0)||0),0);
+  const nNL = notifs.filter(x=>!x.leida).length;
+  const qLen = LS.getQ().length;
+
+  const labFilt = labs.filter(r=>{
+    if(fEq&&r.eqTr!==fEq)return false;
+    if(fFecha&&r.fecha!==fFecha)return false;
+    if(fLabor&&r.labor!==fLabor)return false;
+    if(eqsU&&!eqsU.includes(r.eqTr))return false;
+    return true;
+  }).sort((a,b)=>b.fecha.localeCompare(a.fecha)||b.id-a.id);
+
+  const mangFilt = mangs.filter(r=>{
+    if(fEq&&r.eqTr!==fEq)return false;
+    if(fFecha&&r.fecha!==fFecha)return false;
+    if(eqsU&&!eqsU.includes(r.eqTr))return false;
+    return true;
+  }).sort((a,b)=>b.fecha.localeCompare(a.fecha));
+
+  const allEqs = [...new Set(records.map(r=>r.eqTr).filter(Boolean))].sort();
+
+  const TABS = [
+    {id:"labores",lbl:"📋 Labores"},
+    {id:"mangueras",lbl:"💧"+(totPend>0?" ⚠️"+totPend:"")},
+    {id:"flushing",lbl:"🔧"},
+    {id:"trazabilidad",lbl:"⏱️"},
+    ...(isA?[{id:"reportes",lbl:"📨"+(nNL>0?" 🔴"+nNL:"")},{id:"resumen",lbl:"📊"}]:[])
+  ];
+
+  return `
+  <!-- HEADER -->
+  <header style="background:white;border-bottom:2px solid #dcfce7;padding:10px 14px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;z-index:50;box-shadow:0 1px 4px rgba(0,0,0,.06)">
+    <div style="display:flex;align-items:center;gap:8px">
+      <span style="font-size:20px">🌿</span>
+      <div>
+        <div style="font-weight:800;font-size:16px;color:#14532d;line-height:1.1">AguaControl</div>
+        <div style="font-size:10px;font-weight:600;color:${online?'#15803d':'#dc2626'}">${online?(qLen>0?"🟡 "+qLen+" pendientes":"● En línea"):"🔴 Sin conexión"}</div>
+      </div>
+    </div>
+    <div style="display:flex;align-items:center;gap:7px">
+      ${isA?`<button id="btnColabs" class="btn" style="background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;padding:5px 9px;font-size:12px">👥</button>`:""}
+      <span class="chip" style="background:#dcfce7;color:#166534">${isA?"⚙️":"👷"} ${user.name}</span>
+      <button id="btnSalir" class="btn btn-gray" style="padding:4px 9px;font-size:12px">Salir</button>
+    </div>
+  </header>
+
+  <!-- BANNERS -->
+  ${!online?`<div class="offline-bar">🔴 Sin conexión — Los registros se guardarán localmente y sincronizarán al reconectar</div>`:""}
+  ${online&&qLen>0?`<div class="pending-bar">🟡 Sincronizando ${qLen} registro(s) pendiente(s)...</div>`:""}
+  ${!seeded&&isA?`<div style="background:#fef9c3;border-bottom:1px solid #fde047;padding:8px 14px;display:flex;align-items:center;justify-content:space-between;font-size:12px">
+    <span>⚠️ Base de datos vacía — ¿Cargar 334 registros históricos?</span>
+    <button id="btnSeed" class="btn btn-green" style="font-size:12px;padding:5px 12px">Cargar</button>
+  </div>`:""}
+
+  <!-- TABS -->
+  <div style="display:flex;padding:0 14px;background:white;border-bottom:1px solid #e2e8f0;overflow-x:auto">
+    ${TABS.map(t=>`<button class="tab-btn${tab===t.id?" active":""}" data-tab="${t.id}">${t.lbl}</button>`).join("")}
+  </div>
+
+  <!-- CONTENIDO -->
+  <div style="padding:12px 14px">
+    ${tab==="labores"?renderLabores(labFilt,allEqs,isA,fEq,fFecha,fLabor):""}
+    ${tab==="mangueras"?renderMangueras(mangFilt,allEqs,isA,fEq,fFecha):""}
+    ${tab==="flushing"?renderFlushing(labs):""}
+    ${tab==="trazabilidad"?renderTrazabilidad(records):""}
+    ${tab==="reportes"&&isA?renderReportes(labs,notifs):""}
+    ${tab==="resumen"&&isA?renderResumen(labs,mangs):""}
+  </div>
+
+  ${APP.modal?renderModal():""}`;
+}
+
+// ═══════════════════════════════════════════════════════
+//  VISTAS
+// ═══════════════════════════════════════════════════════
+function renderLabores(lFilt,allEqs,isA,fEq,fFecha,fLabor){
+  return `
+  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px">
+    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+      <select id="fEq" class="inp" style="width:auto;padding:6px 8px;font-size:12px">
+        <option value="">Todos EQ/TR</option>${allEqs.map(e=>`<option${fEq===e?" selected":""}>${e}</option>`).join("")}
+      </select>
+      <input id="fFecha" class="inp" type="date" value="${fFecha}" style="width:auto;padding:6px 8px;font-size:12px">
+      <select id="fLabor" class="inp" style="width:auto;padding:6px 8px;font-size:12px">
+        <option value="">Todos tipos</option>${TIPOS.map(t=>`<option${fLabor===t?" selected":""}>${t}</option>`).join("")}
+      </select>
+      ${(fEq||fFecha||fLabor)?`<button id="btnLimp" class="btn btn-red" style="padding:5px 8px;font-size:11px">✕</button>`:""}
+    </div>
+    <button id="btnNL" class="btn btn-green">+ Nuevo</button>
+  </div>
+  <div style="overflow-x:auto;background:white;border-radius:12px;border:1px solid #e2e8f0">
+    ${lFilt.length===0?`<div style="padding:40px;text-align:center;color:#9ca3af">Sin registros</div>`:`
+    <table>
+      <thead><tr>
+        <th>Fecha</th><th>EQ/TR</th><th>Labor</th><th>Parcela</th>
+        <th>Detalle</th><th>Días purga</th><th>Estado</th><th>Por</th>
+        <th>Acc.</th>
+      </tr></thead>
+      <tbody>${lFilt.map(r=>{
+        const esH = r.fecha===hoy();
+        const dn = r.diasUltimaPurga?parseInt(r.diasUltimaPurga):null;
+        const dBg = dn===null?"#f3f4f6":dn<=14?"#dcfce7":dn<=28?"#fef9c3":"#fee2e2";
+        const dTc = dn===null?"#9ca3af":dn<=14?"#15803d":dn<=28?"#92400e":"#b91c1c";
+        const lBg = r.labor?.includes("pig")?"#fef9c3":r.labor?.includes("flushing")?"#e0f2fe":r.labor?.includes("purga")?"#dbeafe":r.labor==="cero fugas"?"#dcfce7":r.labor==="C.U."?"#f3e8ff":r.labor?.includes("manguera")?"#fce7f3":"#f3f4f6";
+        const est = r.extra?.estado||"terminada";
+        const det = getDetalle(r);
+        const canEdit = isA || r.fecha===hoy();
+        const canDel = isA;
+        return `<tr style="background:${esH?"#f0fdf4":est==="pendiente"?"#fff7ed":"white"}">
+          <td><span class="chip" style="background:${esH?"#dcfce7":"#f3f4f6"}">${r.fecha}</span></td>
+          <td style="font-weight:700;color:#15803d">${r.eqTr}</td>
+          <td><span class="chip" style="background:${lBg}">${r.labor}</span></td>
+          <td>${r.parcela||"—"}</td>
+          <td style="color:#6b7280;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${det}">${det}</td>
+          <td>${r.diasUltimaPurga?`<span class="chip" style="background:${dBg};color:${dTc}">${r.diasUltimaPurga}</span>`:"—"}</td>
+          <td><span class="chip" style="background:${est==="terminada"?"#dcfce7":"#fed7aa"};color:${est==="terminada"?"#15803d":"#92400e"}">${est==="terminada"?"✅":"⏳"}</span></td>
+          <td style="color:#9ca3af;font-size:11px">${r.creadoPor}</td>
+          <td>
+            ${canEdit?`<button class="btn-edit-lab" data-id="${r.id}" style="background:#eff6ff;border:none;border-radius:5px;padding:3px 7px;cursor:pointer;font-size:12px;margin-right:3px">✏️</button>`:""}
+            ${canDel?`<button class="btn-del-rec" data-id="${r.id}" style="background:#fff1f2;border:none;border-radius:5px;padding:3px 7px;cursor:pointer;font-size:12px">🗑</button>`:""}
+          </td>
+        </tr>`;
+      }).join("")}</tbody>
+    </table>`}
+  </div>`;
+}
+
+function getDetalle(r){
+  const e=r.extra||{};
+  switch(r.labor){
+    case "purga":case "purga (pig)":
+      return [r.inhoff&&"INHOFF:"+r.inhoff,r.promedio&&"Prom:"+r.promedio,r.caudal&&"Caudal:"+r.caudal,
+        e.manguerasNoRiegan?.length&&"🚿"+e.manguerasNoRiegan.reduce((s,f)=>s+(parseInt(f.cantidad)||0),0)+"mang"].filter(Boolean).join(" · ")||"—";
+    case "instalación de flushing":case "recojo de flushing":
+      return e.cantidad?"Cant:"+e.cantidad:"—";
+    case "cero fugas":
+      return [e.caudalInicial&&"Qi:"+e.caudalInicial+(e.presionInicial?"@"+e.presionInicial+"psi":""),
+        e.caudalFinal&&"Qf:"+e.caudalFinal+(e.presionFinal?"@"+e.presionFinal+"psi":""),
+        e.manguerasReparadas&&"Rep:"+e.manguerasReparadas].filter(Boolean).join(" · ")||"—";
+    case "C.U.":
+      return [e.caudalInicial&&"Qi:"+e.caudalInicial+(e.presionInicial?"@"+e.presionInicial+"psi":""),
+        e.caudalFinal&&"Qf:"+e.caudalFinal+(e.presionFinal?"@"+e.presionFinal+"psi":""),
+        e.promedioTurno&&"PT:"+e.promedioTurno,
+        e.lineas?.length&&e.lineas.length+"líneas"].filter(Boolean).join(" · ")||"—";
+    case "recojo de manguera":case "tendido de manguera":
+      return [e.hectareas&&e.hectareas+"ha",e.paquetes&&e.paquetes+"paq"].filter(Boolean).join(" · ")||"—";
+    case "revisión de mangueras":
+      return e.reparaciones?.length?"Rep en "+e.reparaciones.length+" parcela(s)":"—";
+    default:
+      return [r.inhoff,r.promedio,r.caudal].filter(Boolean).join(" · ")||r.notas||"—";
+  }
+}
+
+function renderMangueras(mFilt,allEqs,isA,fEq,fFecha){
+  return `
+  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px">
+    <div style="display:flex;gap:6px;flex-wrap:wrap">
+      <select id="fEq" class="inp" style="width:auto;padding:6px 8px;font-size:12px">
+        <option value="">Todos EQ/TR</option>${allEqs.map(e=>`<option${fEq===e?" selected":""}>${e}</option>`).join("")}
+      </select>
+      <input id="fFecha" class="inp" type="date" value="${fFecha}" style="width:auto;padding:6px 8px;font-size:12px">
+    </div>
+    <button id="btnNM" class="btn btn-green">+ Nuevo</button>
+  </div>
+  <div style="overflow-x:auto;background:white;border-radius:12px;border:1px solid #e2e8f0">
+    ${mFilt.length===0?`<div style="padding:40px;text-align:center;color:#9ca3af">Sin registros</div>`:`
+    <table>
+      <thead><tr><th>Fecha</th><th>EQ/TR</th><th>Parcelas</th><th>Detectadas</th><th>Reparadas</th><th>⚠️ Pendientes</th><th>Por</th>${isA?"<th>Acc.</th>":""}</tr></thead>
+      <tbody>${mFilt.map(r=>{
+        const det=r.filas?.reduce((s,f)=>s+(parseInt(f.mangueras)||0),0)||0;
+        const rep=r.filas?.reduce((s,f)=>s+(parseInt(f.reparadas)||0),0)||0;
+        const pend=det-rep;
+        return `<tr style="background:${pend>0?"#fff7ed":"white"}">
+          <td>${r.fecha}</td>
+          <td style="font-weight:700;color:#15803d">${r.eqTr}</td>
+          <td>${r.filas?.length||0}</td>
+          <td style="color:#dc2626;font-weight:600">${det}</td>
+          <td style="color:#15803d;font-weight:600">${rep}</td>
+          <td><span class="chip" style="background:${pend>0?"#fee2e2":"#dcfce7"};color:${pend>0?"#b91c1c":"#15803d"}">${pend}</span></td>
+          <td style="color:#9ca3af;font-size:11px">${r.creadoPor}</td>
+          ${isA?`<td>
+            <button class="btn-edit-mang" data-id="${r.id}" style="background:#eff6ff;border:none;border-radius:5px;padding:3px 7px;cursor:pointer;font-size:12px;margin-right:3px">✏️</button>
+            <button class="btn-del-rec" data-id="${r.id}" style="background:#fff1f2;border:none;border-radius:5px;padding:3px 7px;cursor:pointer;font-size:12px">🗑</button>
+          </td>`:""}
+        </tr>`;
+      }).join("")}</tbody>
+    </table>`}
+  </div>`;
+}
+
+function renderFlushing(labs){
+  const map={};
+  labs.filter(r=>r.labor==="instalación de flushing").forEach(r=>{
+    const k=r.eqTr+"|"+(r.parcela||"?");
+    if(!map[k])map[k]={eqTr:r.eqTr,parcela:r.parcela||"—",inst:0,rec:0,fecha:r.fecha};
+    map[k].inst+=(parseInt(r.extra?.cantidad)||0);
+  });
+  labs.filter(r=>r.labor==="recojo de flushing").forEach(r=>{
+    const k=r.eqTr+"|"+(r.parcela||"?");
+    if(!map[k])map[k]={eqTr:r.eqTr,parcela:r.parcela||"—",inst:0,rec:0,fecha:""};
+    map[k].rec+=(parseInt(r.extra?.cantidad)||0);
+  });
+  const rows=Object.values(map).sort((a,b)=>a.eqTr.localeCompare(b.eqTr));
+  return `
+  <h3 style="font-size:14px;font-weight:700;color:#14532d;margin-bottom:12px">🔧 Saldo de Flushing por EQ/TR y Parcela</h3>
+  <div style="overflow-x:auto;background:white;border-radius:12px;border:1px solid #e2e8f0">
+    ${rows.length===0?`<div style="padding:40px;text-align:center;color:#9ca3af">Sin registros de flushing</div>`:`
+    <table><thead><tr><th>EQ/TR</th><th>Parcela</th><th>Instalados</th><th>Recogidos</th><th>Pendientes</th><th>F.Inst.</th></tr></thead>
+    <tbody>${rows.map(r=>{
+      const s=r.inst-r.rec;
+      return `<tr style="background:${s>0?"#fff7ed":"white"}">
+        <td style="font-weight:700;color:#15803d">${r.eqTr}</td><td>${r.parcela}</td>
+        <td style="color:#0284c7;font-weight:600">${r.inst}</td>
+        <td style="color:#15803d;font-weight:600">${r.rec}</td>
+        <td><span class="chip" style="background:${s>0?"#fff7ed":"#dcfce7"};color:${s>0?"#c2410c":"#15803d"}">${s}</span></td>
+        <td style="color:#9ca3af;font-size:11px">${r.fecha||"—"}</td>
+      </tr>`;
+    }).join("")}</tbody></table>`}
+  </div>`;
+}
+
+function renderTrazabilidad(records){
+  const h2=hoy();
+  return `
+  <h3 style="font-size:14px;font-weight:700;color:#14532d;margin-bottom:10px">⏱️ Trazabilidad por EQ/TR</h3>
+  <div style="display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap">
+    ${[["≤14d","#dcfce7","#15803d"],["15-28d","#fef9c3","#92400e"],[">28d","#fee2e2","#b91c1c"],["Sin purga","#f3f4f6","#9ca3af"]]
+      .map(([l,b,t])=>`<span class="chip" style="background:${b};color:${t}">${l}</span>`).join("")}
+  </div>
+  <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(155px,1fr));gap:10px">
+    ${EQS.map(eq=>{
+      const ps=records.filter(r=>r.eqTr===eq&&["purga","purga (pig)"].includes(r.labor?.trim())).sort((a,b)=>b.fecha.localeCompare(a.fecha));
+      const u=ps[0]; const d=u?diffD(u.fecha,h2):null;
+      const pend=records.filter(r=>r.eqTr===eq&&r.tipo==="mangueras").reduce((s,r)=>s+(r.filas?.reduce((ss,f)=>ss+Math.max(0,(parseInt(f.mangueras)||0)-(parseInt(f.reparadas)||0)),0)||0),0);
+      const flushP=Math.max(0,records.filter(r=>r.eqTr===eq&&r.labor==="instalación de flushing").reduce((s,r)=>s+(parseInt(r.extra?.cantidad)||0),0)
+        -records.filter(r=>r.eqTr===eq&&r.labor==="recojo de flushing").reduce((s,r)=>s+(parseInt(r.extra?.cantidad)||0),0));
+      const bg=d===null?"#f3f4f6":d<=14?"#dcfce7":d<=28?"#fef9c3":"#fee2e2";
+      const tc=d===null?"#9ca3af":d<=14?"#15803d":d<=28?"#92400e":"#b91c1c";
+      return `<div style="background:${bg};border-radius:12px;padding:11px 13px;border:1px solid ${bg}">
+        <div style="font-size:15px;font-weight:800;color:#14532d">${eq}</div>
+        <div style="font-size:26px;font-weight:800;color:${tc};margin:3px 0 1px;line-height:1">${d===null?"—":d}</div>
+        <div style="font-size:10px;color:${tc};font-weight:600;margin-bottom:5px">${d===null?"sin purgas":d===1?"día":"días sin purgar"}</div>
+        ${u?`<div style="font-size:10px;color:#374151;margin-bottom:3px"><b>Última:</b> ${u.fecha}<br><span style="font-size:9px;color:#6b7280">${u.labor}</span></div>`:""}
+        <div style="font-size:10px;color:#6b7280;margin-bottom:4px">${ps.length} purgas</div>
+        <div style="background:${pend>0?"#fee2e2":"#dcfce7"};color:${pend>0?"#b91c1c":"#15803d"};border-radius:7px;padding:3px 7px;font-size:10px;font-weight:700;text-align:center;margin-bottom:3px">💧 ${pend} mang.pend.</div>
+        ${flushP>0?`<div style="background:#fff7ed;color:#c2410c;border-radius:7px;padding:3px 7px;font-size:10px;font-weight:700;text-align:center">🔧 ${flushP} flush.pend.</div>`:""}
+      </div>`;
+    }).join("")}
+  </div>`;
+}
+
+function renderReportes(labs,notifs){
+  const todos = labs.sort((a,b)=>b.fecha.localeCompare(a.fecha)||b.id-a.id);
+  return `
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:8px">
+    <h3 style="font-size:14px;font-weight:700;color:#14532d;margin:0">📨 Todos los reportes (${todos.length})</h3>
+    <button id="btnRefresh" class="btn" style="background:#f0fdf4;color:#15803d;border:1px solid #bbf7d0;font-size:12px;padding:5px 10px">🔄 Actualizar</button>
+  </div>
+  ${notifs.filter(x=>!x.leida).length>0?`
+  <div style="background:#f0fdf4;border-radius:10px;padding:12px;border:1px solid #bbf7d0;margin-bottom:14px">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+      <b style="font-size:13px;color:#15803d">🔔 Nuevos registros de colaboradores</b>
+      <button id="btnMarcarLeidas" class="btn btn-gray" style="font-size:11px;padding:4px 9px">Marcar leídas</button>
+    </div>
+    ${notifs.filter(x=>!x.leida).map(n=>`
+    <div style="background:white;border-radius:7px;padding:8px 10px;margin-bottom:5px;border:1px solid #dcfce7;font-size:12px">
+      ${n.mensaje}<span style="color:#9ca3af;font-size:10px;margin-left:8px">${new Date(n.created_at).toLocaleString("es")}</span>
+    </div>`).join("")}
+  </div>`:""}
+  <div style="display:flex;flex-direction:column;gap:9px">
+    ${todos.map(r=>{
+      const det=getDetalle(r);
+      const est=r.extra?.estado||"terminada";
+      return `<div class="card" style="border-left:4px solid ${est==="terminada"?"#16a34a":"#f97316"}">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:8px">
+          <div>
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:5px">
+              <span class="chip" style="background:#dcfce7;color:#14532d">${r.fecha}</span>
+              <span style="font-weight:700;color:#15803d;font-size:13px">${r.eqTr}</span>
+              <span class="chip" style="background:#dbeafe;color:#1e40af">${r.labor}</span>
+              ${r.parcela?`<span class="chip" style="background:#f3f4f6">P.${r.parcela}</span>`:""}
+              <span class="chip" style="background:${est==="terminada"?"#dcfce7":"#fed7aa"};color:${est==="terminada"?"#15803d":"#92400e"}">${est==="terminada"?"✅ Terminada":"⏳ Pendiente"}</span>
+            </div>
+            <div style="font-size:12px;color:#6b7280">${det}</div>
+            ${r.notas?`<div style="font-size:11px;color:#94a3b8;margin-top:3px">📝 ${r.notas}</div>`:""}
+          </div>
+          <div style="display:flex;flex-direction:column;align-items:flex-end;gap:5px;min-width:80px">
+            <span style="font-size:11px;color:#9ca3af">👷 ${r.creadoPor}</span>
+            <button class="btn-del-rec btn btn-red" data-id="${r.id}" style="font-size:11px;padding:4px 8px">🗑 Eliminar</button>
+          </div>
+        </div>
+      </div>`;
+    }).join("")}
+    ${todos.length===0?`<div style="padding:40px;text-align:center;color:#9ca3af">Sin reportes aún</div>`:""}
+  </div>`;
+}
+
+function renderResumen(labs,mangs){
+  const cus=labs.filter(r=>r.labor==="C.U.").sort((a,b)=>b.fecha.localeCompare(a.fecha));
+  return `
+  <h3 style="font-size:14px;font-weight:700;color:#14532d;margin-bottom:12px">📊 Resumen por EQ/TR</h3>
+  <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:9px;margin-bottom:20px">
+    ${EQS.map(eq=>{
+      const eL=labs.filter(r=>r.eqTr===eq);
+      const pend=mangs.filter(r=>r.eqTr===eq).reduce((s,r)=>s+(r.filas?.reduce((ss,f)=>ss+Math.max(0,(parseInt(f.mangueras)||0)-(parseInt(f.reparadas)||0)),0)||0),0);
+      const last=[...eL].sort((a,b)=>b.fecha.localeCompare(a.fecha))[0]?.fecha;
+      return `<div class="card">
+        <div style="font-size:14px;font-weight:800;color:#15803d;margin-bottom:5px">${eq}</div>
+        <div style="display:flex;gap:8px;margin-bottom:3px">
+          <div style="text-align:center"><div style="font-size:14px;font-weight:700">${eL.length}</div><div style="font-size:9px;color:#9ca3af">labores</div></div>
+          <div style="text-align:center"><div style="font-size:14px;font-weight:700;color:${pend>0?"#dc2626":"#16a34a"}">${pend}</div><div style="font-size:9px;color:#9ca3af">mang.pend</div></div>
+        </div>
+        <div style="font-size:9px;color:#9ca3af">${last?"Última: "+last:"Sin datos"}</div>
+      </div>`;
+    }).join("")}
+  </div>
+  ${cus.length>0?`
+  <h3 style="font-size:14px;font-weight:700;color:#14532d;margin-bottom:10px">📊 Registros C.U.</h3>
+  <div style="overflow-x:auto;background:white;border-radius:12px;border:1px solid #e2e8f0">
+    <table><thead><tr><th>Fecha</th><th>EQ/TR</th><th>Parcela</th><th>Q ini</th><th>Q fin</th><th>Prom.Turno</th><th>Líneas</th><th>Estado</th></tr></thead>
+    <tbody>${cus.map(r=>{
+      const e2=r.extra||{};const est=e2.estado||"terminada";
+      return `<tr>
+        <td>${r.fecha}</td><td style="font-weight:700;color:#15803d">${r.eqTr}</td><td>${r.parcela||"—"}</td>
+        <td>${e2.caudalInicial?(e2.caudalInicial+(e2.presionInicial?" @"+e2.presionInicial+"psi":"")):"—"}</td>
+        <td>${e2.caudalFinal?(e2.caudalFinal+(e2.presionFinal?" @"+e2.presionFinal+"psi":"")):"—"}</td>
+        <td>${e2.promedioTurno||"—"}</td>
+        <td style="font-size:11px;max-width:120px">${e2.lineas?.map(l=>"L"+l.linea+":"+l.promedio).join(", ")||"—"}</td>
+        <td><span class="chip" style="background:${est==="terminada"?"#dcfce7":"#fed7aa"};color:${est==="terminada"?"#15803d":"#92400e"}">${est==="terminada"?"✅":"⏳"}</span></td>
+      </tr>`;
+    }).join("")}</tbody></table>
+  </div>`:""}`;
+}
+
+// ═══════════════════════════════════════════════════════
+//  MODALES
+// ═══════════════════════════════════════════════════════
+function renderModal(){
+  if(APP.modal==="labor") return renderFormLabor();
+  if(APP.modal==="mangueras") return renderFormMangueras();
+  if(APP.modal==="colabs") return renderModalColabs();
+  return "";
+}
+
+function renderFormLabor(){
+  const r=APP.editRec||{};
+  const isA=APP.user.role==="admin";
+  const eqsD=(isA||!APP.user.eqs?.length)?EQS:APP.user.eqs;
+  const lab=r.labor||"purga";
+  const eqTr=r.eqTr||eqsD[0]||"";
+  const fecha=r.fecha||hoy();
+  const e=r.extra||{};
+  const ePig=["purga (pig)","instalación de flushing","flushing"].includes(lab);
+  const dAuto=(()=>{
+    if(!eqTr||!fecha||SIN_DIAS.includes(lab)) return null;
+    const ps=APP.records.filter(x=>x.eqTr===eqTr&&["purga","purga (pig)"].includes(x.labor?.trim())&&x.fecha<fecha&&(!r.id||x.id!==r.id)).sort((a,b)=>b.fecha.localeCompare(a.fecha));
+    return ps.length?diffD(ps[0].fecha,fecha):null;
+  })();
+
+  // Flushing pendiente en este EQ/TR
+  const flushPend=Math.max(0,
+    APP.records.filter(x=>x.eqTr===eqTr&&x.labor==="instalación de flushing").reduce((s,x)=>s+(parseInt(x.extra?.cantidad)||0),0)
+    -APP.records.filter(x=>x.eqTr===eqTr&&x.labor==="recojo de flushing").reduce((s,x)=>s+(parseInt(x.extra?.cantidad)||0),0)
+  );
+
+  let extraHTML="";
+  if(["purga","purga (pig)"].includes(lab)){
+    const mng=e.manguerasNoRiegan||[{parcela:"",cantidad:""}];
+    if(!ePig) extraHTML+=`
+    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-bottom:10px">
+      <div><label class="lbl">INHOFF</label><input id="xInhoff" class="inp" value="${r.inhoff||""}" placeholder="150ml"></div>
+      <div><label class="lbl">Promedio</label><input id="xProm" class="inp" value="${r.promedio||""}" placeholder="82ml"></div>
+      <div><label class="lbl">Caudal</label><input id="xCaudal" class="inp" type="number" value="${r.caudal||""}" placeholder="523"></div>
+    </div>`;
+    if(flushPend>0) extraHTML+=`<div style="background:#e0f2fe;border-radius:8px;padding:10px 12px;margin-bottom:10px;border:1px solid #7dd3fc;font-size:12px">🔧 <b>Flushing pendiente en ${eqTr}:</b> <span style="color:#0369a1;font-weight:700">${flushPend} und.</span> — Recuerda registrar el recojo.</div>`;
+    extraHTML+=`
+    <div style="background:#fff7ed;border-radius:10px;padding:12px;border:1px solid #fed7aa;margin-bottom:10px">
+      <label style="font-size:12px;font-weight:700;color:#c2410c;display:block;margin-bottom:8px">🚿 Mangueras que no riegan (por parcela)</label>
+      <div id="mfDiv">${mng.map((f,i)=>`
+        <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:8px;margin-bottom:6px">
+          <input class="mfP inp" data-i="${i}" value="${f.parcela||""}" placeholder="Parcela">
+          <input class="mfC inp" data-i="${i}" type="number" value="${f.cantidad||""}" placeholder="Cantidad">
+          <button class="mfDel btn btn-red" data-i="${i}" style="padding:6px 10px">✕</button>
+        </div>`).join("")}
+      </div>
+      <button id="btnAddMF" class="btn btn-gray" style="font-size:12px;padding:5px 10px;margin-top:4px;border-color:#fed7aa;color:#c2410c">+ Parcela</button>
+    </div>`;
+  }
+  else if(lab==="instalación de flushing"||lab==="recojo de flushing"){
+    const sf=lab==="recojo de flushing"?{inst:APP.records.filter(x=>x.eqTr===eqTr&&x.parcela==r.parcela&&x.labor==="instalación de flushing").reduce((s,x)=>s+(parseInt(x.extra?.cantidad)||0),0),rec:APP.records.filter(x=>x.eqTr===eqTr&&x.parcela==r.parcela&&x.labor==="recojo de flushing").reduce((s,x)=>s+(parseInt(x.extra?.cantidad)||0),0)}:null;
+    extraHTML=`<div style="margin-bottom:10px"><label class="lbl">Cantidad</label><input id="xCant" class="inp" type="number" value="${e.cantidad||""}" placeholder="Unidades"></div>
+    ${sf?`<div style="background:${sf.inst-sf.rec>0?"#fff7ed":"#f0fdf4"};border-radius:8px;padding:10px;margin-bottom:10px;font-size:12px;border:1px solid ${sf.inst-sf.rec>0?"#fed7aa":"#bbf7d0"}">Instalados: <b>${sf.inst}</b> · Recogidos: <b>${sf.rec}</b> · Pendientes: <b>${sf.inst-sf.rec}</b></div>`:""}`;
+  }
+  else if(lab==="revisión de mangueras"){
+    const reps=e.reparaciones||[{parcela:"",cantidad:""}];
+    extraHTML=`
+    <div style="background:#f0fdf4;border-radius:10px;padding:12px;border:1px solid #bbf7d0;margin-bottom:10px">
+      <label style="font-size:12px;font-weight:700;color:#15803d;display:block;margin-bottom:8px">🔧 Mangueras reparadas por parcela</label>
+      <div id="rfDiv">${reps.map((f,i)=>`
+        <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:8px;margin-bottom:6px">
+          <input class="rfP inp" data-i="${i}" value="${f.parcela||""}" placeholder="Parcela">
+          <input class="rfC inp" data-i="${i}" type="number" value="${f.cantidad||""}" placeholder="Reparadas">
+          <button class="rfDel btn btn-red" data-i="${i}" style="padding:6px 10px">✕</button>
+        </div>`).join("")}
+      </div>
+      <button id="btnAddRF" class="btn btn-gray" style="font-size:12px;padding:5px 10px;margin-top:4px">+ Parcela</button>
+    </div>`;
+  }
+  else if(lab==="cero fugas"){
+    extraHTML=`
+    <div style="background:#f0fdf4;border-radius:10px;padding:12px;border:1px solid #bbf7d0;margin-bottom:10px">
+      <label style="font-size:12px;font-weight:700;color:#15803d;display:block;margin-bottom:8px">🔍 Datos Cero Fugas</label>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:8px">
+        <div><label class="lbl">Caudal inicial</label><input id="xCI" class="inp" value="${e.caudalInicial||""}" placeholder="ej: 500"></div>
+        <div><label class="lbl">Presión inicial (psi)</label><input id="xPI" class="inp" value="${e.presionInicial||""}" placeholder="ej: 12"></div>
+        <div><label class="lbl">Caudal final</label><input id="xCF" class="inp" value="${e.caudalFinal||""}" placeholder="ej: 520"></div>
+        <div><label class="lbl">Presión final (psi)</label><input id="xPF" class="inp" value="${e.presionFinal||""}" placeholder="ej: 14"></div>
+      </div>
+      <div><label class="lbl">Mangueras reparadas</label><input id="xMR" class="inp" type="number" value="${e.manguerasReparadas||""}" placeholder="Cantidad"></div>
+    </div>`;
+  }
+  else if(lab==="C.U."){
+    const lineas=e.lineas||[{linea:"",promedio:""}];
+    extraHTML=`
+    <div style="background:#f3e8ff;border-radius:10px;padding:12px;border:1px solid #d8b4fe;margin-bottom:10px">
+      <label style="font-size:12px;font-weight:700;color:#7c3aed;display:block;margin-bottom:8px">📊 C.U. — Evaluación</label>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px">
+        <div><label class="lbl">Caudal inicial</label><input id="xCI" class="inp" value="${e.caudalInicial||""}" placeholder="ej: 500"></div>
+        <div><label class="lbl">Presión inicial (psi)</label><input id="xPI" class="inp" value="${e.presionInicial||""}" placeholder="ej: 12"></div>
+        <div><label class="lbl">Caudal final</label><input id="xCF" class="inp" value="${e.caudalFinal||""}" placeholder="ej: 520"></div>
+        <div><label class="lbl">Presión final (psi)</label><input id="xPF" class="inp" value="${e.presionFinal||""}" placeholder="ej: 14"></div>
+        <div><label class="lbl">Promedio por turno</label><input id="xPT" class="inp" value="${e.promedioTurno||""}" placeholder="ej: 85ml"></div>
+      </div>
+      <label style="font-size:12px;font-weight:700;color:#7c3aed;display:block;margin-bottom:6px">📏 Promedio por línea</label>
+      <div id="culDiv">${lineas.map((l,i)=>`
+        <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:8px;margin-bottom:6px">
+          <input class="culL inp" data-i="${i}" value="${l.linea||""}" placeholder="Nº Línea">
+          <input class="culP inp" data-i="${i}" value="${l.promedio||""}" placeholder="Promedio (ml)">
+          <button class="culDel btn btn-red" data-i="${i}" style="padding:6px 10px">✕</button>
+        </div>`).join("")}
+      </div>
+      <button id="btnAddCUL" class="btn btn-gray" style="font-size:12px;padding:5px 10px;margin-top:4px">+ Línea</button>
+    </div>`;
+  }
+  else if(lab==="recojo de manguera"||lab==="tendido de manguera"){
+    extraHTML=`
+    <div style="background:#fce7f3;border-radius:10px;padding:12px;border:1px solid #f9a8d4;margin-bottom:10px">
+      <label style="font-size:12px;font-weight:700;color:#be185d;display:block;margin-bottom:8px">${lab==="recojo de manguera"?"📦 Recojo":"📏 Tendido"} de Manguera</label>
+      <p style="font-size:11px;color:#9f1239;margin-bottom:8px">EQ/TR y Parcela van en los campos de arriba ↑</p>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <div><label class="lbl">Hectáreas</label><input id="xHa" class="inp" value="${e.hectareas||""}" placeholder="ej: 2.5"></div>
+        <div><label class="lbl">${lab==="recojo de manguera"?"Paquetes obtenidos":"Paquetes utilizados"}</label><input id="xPaq" class="inp" type="number" value="${e.paquetes||""}" placeholder="ej: 10"></div>
+      </div>
+    </div>`;
+  } else {
+    extraHTML=`
+    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-bottom:10px">
+      <div><label class="lbl">INHOFF</label><input id="xInhoff" class="inp" value="${r.inhoff||""}" placeholder="150ml"></div>
+      <div><label class="lbl">Promedio</label><input id="xProm" class="inp" value="${r.promedio||""}" placeholder="82ml"></div>
+      <div><label class="lbl">Caudal</label><input id="xCaudal" class="inp" type="number" value="${r.caudal||""}" placeholder="523"></div>
+    </div>`;
+  }
+
+  return `
+  <div class="modal-bg">
+    <div class="modal">
+      <h3 style="color:#14532d;margin-bottom:14px">${APP.editRec?"✏️ Editar":"➕ Nueva Labor"}</h3>
+      ${dAuto!==null?`<div style="background:#fef9c3;border:1px solid #fde047;border-radius:8px;padding:8px 11px;margin-bottom:12px;font-size:13px">⏱️ <b>${dAuto} días</b> desde la última purga del <b>${eqTr}</b></div>`:""}
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:11px;margin-bottom:12px">
+        <div><label class="lbl">Fecha *</label>
+          <input id="fFL" class="inp" type="date" value="${fecha}" ${!isA?`max="${hoy()}" min="${hoy()}"`:""}></div>
+        <div><label class="lbl">EQ/TR *</label>
+          <select id="fEL" class="inp">${eqsD.map(e=>`<option${e===eqTr?" selected":""}>${e}</option>`).join("")}</select></div>
+        <div><label class="lbl">Labor *</label>
+          <select id="fLL" class="inp">${TIPOS.map(t=>`<option${t===lab?" selected":""}>${t}</option>`).join("")}</select></div>
+        <div><label class="lbl">Parcela</label>
+          <input id="fPL" class="inp" type="number" value="${r.parcela||""}" placeholder="Nº"></div>
+        ${!SIN_DIAS.includes(lab)?`<div><label class="lbl">Días sin purgar${dAuto!==null?" (auto)":""}</label>
+          <input id="fDL" class="inp" value="${r.diasUltimaPurga||""}" placeholder="${dAuto!==null?dAuto+" días":"ej: 27"}"></div>`:""}
+        <div><label class="lbl">Estado</label>
+          <select id="fEstado" class="inp">
+            <option value="terminada"${(e.estado||"terminada")==="terminada"?" selected":""}>✅ Terminada</option>
+            <option value="pendiente"${e.estado==="pendiente"?" selected":""}>⏳ Pendiente</option>
+          </select>
+        </div>
+      </div>
+      ${extraHTML}
+      <div style="margin-bottom:12px"><label class="lbl">Notas</label>
+        <textarea id="fNL" class="inp" style="height:48px;resize:vertical">${r.notas||""}</textarea></div>
+      <div style="display:flex;gap:8px;justify-content:flex-end">
+        <button id="btnCL" class="btn btn-gray">Cancelar</button>
+        <button id="btnGL" class="btn btn-green">${APP.editRec?"Guardar":"Registrar"}</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+function renderFormMangueras(){
+  const r=APP.editRec||{};
+  const isA=APP.user.role==="admin";
+  const eqsD=(isA||!APP.user.eqs?.length)?EQS:APP.user.eqs;
+  const filas=r.filas||[{parcela:"",fecha1:"",fechaR:"",mangueras:"",reparadas:""}];
+  const totD=filas.reduce((s,f)=>s+(parseInt(f.mangueras)||0),0);
+  const totR=filas.reduce((s,f)=>s+(parseInt(f.reparadas)||0),0);
+  return `
+  <div class="modal-bg">
+    <div class="modal" style="max-width:700px">
+      <h3 style="color:#14532d;margin-bottom:12px">💧 Mangueras que no Riegan</h3>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:11px;margin-bottom:12px">
+        <div><label class="lbl">Fecha *</label><input id="fFM" class="inp" type="date" value="${r.fecha||hoy()}" ${!isA?`max="${hoy()}" min="${hoy()}"`:""}></div>
+        <div><label class="lbl">EQ/TR *</label><select id="fEM" class="inp">${eqsD.map(e=>`<option${e===(r.eqTr||eqsD[0])?" selected":""}>${e}</option>`).join("")}</select></div>
+      </div>
+      <div style="overflow-x:auto">
+        <table id="tbMang">
+          <thead><tr>
+            <th>Parcela</th><th style="color:#dc2626">F.Det.</th><th style="color:#dc2626">Detectadas</th>
+            <th style="color:#15803d">F.Rep.</th><th style="color:#15803d">Reparadas</th><th style="color:#b91c1c">Pend.</th><th></th>
+          </tr></thead>
+          <tbody>${filas.map((f,i)=>{
+            const p=Math.max(0,(parseInt(f.mangueras)||0)-(parseInt(f.reparadas)||0));
+            return `<tr style="background:${p>0?"#fff7ed":"white"}">
+              <td><input class="fmP inp" data-i="${i}" value="${f.parcela||""}" style="padding:4px 6px" placeholder="Nº"></td>
+              <td><input class="fmF1 inp" data-i="${i}" type="date" value="${f.fecha1||""}" style="padding:4px 6px"></td>
+              <td><input class="fmD inp" data-i="${i}" type="number" value="${f.mangueras||""}" style="padding:4px 6px;border-color:#fca5a5" placeholder="0"></td>
+              <td><input class="fmFR inp" data-i="${i}" type="date" value="${f.fechaR||""}" style="padding:4px 6px"></td>
+              <td><input class="fmR inp" data-i="${i}" type="number" value="${f.reparadas||""}" style="padding:4px 6px;border-color:#86efac" placeholder="0"></td>
+              <td style="font-weight:700;color:${p>0?"#b91c1c":"#15803d"};text-align:center">${p}</td>
+              <td><button class="bdf btn btn-red" data-i="${i}" style="padding:3px 7px;font-size:11px">✕</button></td>
+            </tr>`;
+          }).join("")}</tbody>
+        </table>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;flex-wrap:wrap;gap:8px">
+        <button id="btnAF" class="btn btn-gray" style="font-size:12px">+ Parcela</button>
+        <div style="display:flex;gap:10px;font-size:13px;font-weight:700">
+          <span style="color:#dc2626">Det: ${totD}</span><span style="color:#15803d">Rep: ${totR}</span>
+          <span class="chip" style="background:${totD-totR>0?"#fee2e2":"#dcfce7"};color:${totD-totR>0?"#b91c1c":"#15803d"}">Pend: ${totD-totR}</span>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
+        <button id="btnCM" class="btn btn-gray">Cancelar</button>
+        <button id="btnGM" class="btn btn-green">Guardar</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+function renderModalColabs(){
+  const users=APP.users||[];
+  return `
+  <div class="modal-bg">
+    <div class="modal" style="max-width:580px">
+      <h3 style="color:#14532d;margin-bottom:14px">👥 Colaboradores registrados</h3>
+      <div style="max-height:350px;overflow-y:auto;display:flex;flex-direction:column;gap:7px;margin-bottom:14px">
+        ${users.length===0?`<p style="color:#9ca3af;text-align:center;padding:20px;font-size:13px">Ningún colaborador registrado aún.<br>Los usuarios se registran solos desde la pantalla de inicio.</p>`
+        :users.map(u=>`
+        <div class="card" style="display:flex;justify-content:space-between;align-items:center">
+          <div>
+            <p style="font-weight:600;font-size:13px;margin:0">${u.name}</p>
+            <p style="font-size:11px;color:#64748b;margin:2px 0 0">${u.email}</p>
+            <p style="font-size:11px;color:#9ca3af;margin:1px 0 0">EQs: ${u.eqs?.length>0?u.eqs.join(", "):"todos"}</p>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:5px;align-items:flex-end">
+            <button class="btn-asignar btn" data-id="${u.id}" style="background:#f0fdf4;color:#15803d;border:1px solid #bbf7d0;font-size:11px;padding:3px 8px">⚙️ Asignar EQs</button>
+            <button class="btn-del-user btn btn-red" data-id="${u.id}" style="font-size:11px;padding:3px 8px">🗑</button>
+          </div>
+        </div>`).join("")}
+      </div>
+      <div style="display:flex;gap:8px;justify-content:flex-end">
+        <button id="btnCC" class="btn btn-gray">Cerrar</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+// ═══════════════════════════════════════════════════════
+//  BIND EVENTOS
+// ═══════════════════════════════════════════════════════
+function bindApp(){
+  const isA = APP.user.role==="admin";
+
+  // Header
+  g("btnSalir")?.addEventListener("click",()=>{ LS.s("session",null); setApp({screen:"auth",user:null,records:[],authMode:"login"}); });
+  g("btnColabs")?.addEventListener("click",()=>setApp({modal:"colabs"}));
+  g("btnSeed")?.addEventListener("click",async()=>{
+    g("btnSeed").textContent="Cargando..."; g("btnSeed").disabled=true;
+    for(let i=0;i<SEED.length;i+=50) await sb.upsert("records",SEED.slice(i,i+50));
+    LS.s("seeded","1");
+    loadAll();
+  });
+  g("btnRefresh")?.addEventListener("click",()=>loadAll());
+  g("btnMarcarLeidas")?.addEventListener("click",async()=>{
+    const upd=APP.notifs.map(n=>({...n,leida:true}));
+    for(const n of APP.notifs.filter(x=>!x.leida)) if(APP.online) await sb.patch("notificaciones",n.id,{leida:true});
+    setApp({notifs:upd});
+  });
+
+  // Tabs
+  document.querySelectorAll(".tab-btn").forEach(b=>b.addEventListener("click",()=>setApp({tab:b.dataset.tab,fEq:"",fFecha:"",fLabor:""})));
+
+  // Filtros
+  g("fEq")?.addEventListener("change",e=>setApp({fEq:e.target.value}));
+  g("fFecha")?.addEventListener("change",e=>setApp({fFecha:e.target.value}));
+  g("fLabor")?.addEventListener("change",e=>setApp({fLabor:e.target.value}));
+  g("btnLimp")?.addEventListener("click",()=>setApp({fEq:"",fFecha:"",fLabor:""}));
+
+  // Nuevos registros
+  g("btnNL")?.addEventListener("click",()=>setApp({modal:"labor",editRec:null}));
+  g("btnNM")?.addEventListener("click",()=>setApp({modal:"mangueras",editRec:null}));
+
+  // Editar / eliminar labores
+  document.querySelectorAll(".btn-edit-lab").forEach(b=>b.addEventListener("click",()=>{
+    const rec=APP.records.find(x=>x.id==b.dataset.id);
+    if(rec) setApp({modal:"labor",editRec:rec});
+  }));
+  document.querySelectorAll(".btn-edit-mang").forEach(b=>b.addEventListener("click",()=>{
+    const rec=APP.records.find(x=>x.id==b.dataset.id);
+    if(rec) setApp({modal:"mangueras",editRec:rec});
+  }));
+  document.querySelectorAll(".btn-del-rec").forEach(b=>b.addEventListener("click",()=>deleteRecord(parseInt(b.dataset.id))));
+
+  // ── FORM LABOR ──────────────────────────────────────
+  g("fLL")?.addEventListener("change",function(){
+    const cur=APP.editRec||{};
+    setApp({editRec:{...cur,labor:this.value,extra:{}},modal:"labor"});
+  });
+  g("fEL")?.addEventListener("change",function(){
+    const cur=APP.editRec||{};
+    setApp({editRec:{...cur,eqTr:this.value},modal:"labor"});
+  });
+
+  // Filas mangueras en purga
+  document.querySelectorAll(".mfDel").forEach(b=>b.addEventListener("click",()=>{
+    const cur=APP.editRec||{};
+    const mn=(cur.extra?.manguerasNoRiegan||[]).filter((_,i)=>i!=parseInt(b.dataset.i));
+    setApp({editRec:{...cur,extra:{...(cur.extra||{}),manguerasNoRiegan:mn}},modal:"labor"});
+  }));
+  g("btnAddMF")?.addEventListener("click",()=>{
+    const cur=APP.editRec||{};
+    const mn=[...(cur.extra?.manguerasNoRiegan||[]),{parcela:"",cantidad:""}];
+    setApp({editRec:{...cur,extra:{...(cur.extra||{}),manguerasNoRiegan:mn}},modal:"labor"});
+  });
+
+  // Filas reparaciones
+  document.querySelectorAll(".rfDel").forEach(b=>b.addEventListener("click",()=>{
+    const cur=APP.editRec||{};
+    const rf=(cur.extra?.reparaciones||[]).filter((_,i)=>i!=parseInt(b.dataset.i));
+    setApp({editRec:{...cur,extra:{...(cur.extra||{}),reparaciones:rf}},modal:"labor"});
+  }));
+  g("btnAddRF")?.addEventListener("click",()=>{
+    const cur=APP.editRec||{};
+    const rf=[...(cur.extra?.reparaciones||[]),{parcela:"",cantidad:""}];
+    setApp({editRec:{...cur,extra:{...(cur.extra||{}),reparaciones:rf}},modal:"labor"});
+  });
+
+  // Filas C.U. líneas
+  document.querySelectorAll(".culDel").forEach(b=>b.addEventListener("click",()=>{
+    const cur=APP.editRec||{};
+    const lineas=(cur.extra?.lineas||[]).filter((_,i)=>i!=parseInt(b.dataset.i));
+    setApp({editRec:{...cur,extra:{...(cur.extra||{}),lineas}},modal:"labor"});
+  }));
+  g("btnAddCUL")?.addEventListener("click",()=>{
+    const cur=APP.editRec||{};
+    const lineas=[...(cur.extra?.lineas||[]),{linea:"",promedio:""}];
+    setApp({editRec:{...cur,extra:{...(cur.extra||{}),lineas}},modal:"labor"});
+  });
+
+  // Guardar labor
+  g("btnGL")?.addEventListener("click",async()=>{
+    const lab=v("fLL")||"purga";
+    const fecha=v("fFL"), eqTr=v("fEL"), parcela=v("fPL");
+    if(!eqTr||!fecha){alert("EQ/TR y fecha son obligatorios");return;}
+    const estado=v("fEstado")||"terminada";
+    let extra={estado};
+    if(["purga","purga (pig)"].includes(lab)){
+      const mf=[];
+      document.querySelectorAll(".mfP").forEach(inp=>{
+        const cant=document.querySelector(`.mfC[data-i="${inp.dataset.i}"]`)?.value||"";
+        if(inp.value||cant) mf.push({parcela:inp.value,cantidad:cant});
+      });
+      extra={...extra,manguerasNoRiegan:mf};
+    } else if(["instalación de flushing","recojo de flushing"].includes(lab)){
+      extra={...extra,cantidad:v("xCant")};
+    } else if(lab==="revisión de mangueras"){
+      const rf=[];
+      document.querySelectorAll(".rfP").forEach(inp=>{
+        const cant=document.querySelector(`.rfC[data-i="${inp.dataset.i}"]`)?.value||"";
+        if(inp.value||cant) rf.push({parcela:inp.value,cantidad:cant});
+      });
+      extra={...extra,reparaciones:rf};
+    } else if(lab==="cero fugas"){
+      extra={...extra,caudalInicial:v("xCI"),presionInicial:v("xPI"),caudalFinal:v("xCF"),presionFinal:v("xPF"),manguerasReparadas:v("xMR")};
+    } else if(lab==="C.U."){
+      const lineas=[];
+      document.querySelectorAll(".culL").forEach(inp=>{
+        const prom=document.querySelector(`.culP[data-i="${inp.dataset.i}"]`)?.value||"";
+        if(inp.value||prom) lineas.push({linea:inp.value,promedio:prom});
+      });
+      extra={...extra,caudalInicial:v("xCI"),presionInicial:v("xPI"),caudalFinal:v("xCF"),presionFinal:v("xPF"),promedioTurno:v("xPT"),lineas};
+    } else if(["recojo de manguera","tendido de manguera"].includes(lab)){
+      extra={...extra,hectareas:v("xHa"),paquetes:v("xPaq")};
+    }
+    const dA=(!SIN_DIAS.includes(lab))?(() => {
+      const ps=APP.records.filter(x=>x.eqTr===eqTr&&["purga","purga (pig)"].includes(x.labor?.trim())&&x.fecha<fecha&&(!APP.editRec||x.id!==APP.editRec.id)).sort((a,b)=>b.fecha.localeCompare(a.fecha));
+      return ps.length?diffD(ps[0].fecha,fecha):null;
+    })():null;
+    const rec={
+      id:APP.editRec?.id||Date.now(), tipo:"labor",
+      fecha, eqTr, labor:lab, parcela,
+      inhoff:v("xInhoff")||"", promedio:v("xProm")||"", caudal:v("xCaudal")||"",
+      diasUltimaPurga:SIN_DIAS.includes(lab)?"":v("fDL")||(dA!==null?dA+" días":""),
+      notas:v("fNL")||"",
+      creadoPor:APP.editRec?.creadoPor||APP.user.name,
+      extra
+    };
+    await saveRecord(rec, !!APP.editRec);
+  });
+  g("btnCL")?.addEventListener("click",()=>setApp({modal:null,editRec:null}));
+
+  // ── FORM MANGUERAS ──────────────────────────────────
+  g("btnAF")?.addEventListener("click",()=>{
+    const cur=APP.editRec||{};
+    setApp({editRec:{...cur,filas:[...(cur.filas||[]),{parcela:"",fecha1:"",fechaR:"",mangueras:"",reparadas:""}]},modal:"mangueras"});
+  });
+  document.querySelectorAll(".bdf").forEach(b=>b.addEventListener("click",()=>{
+    const cur=APP.editRec||{};
+    const filas=(cur.filas||[]).filter((_,i)=>i!=parseInt(b.dataset.i));
+    setApp({editRec:{...cur,filas},modal:"mangueras"});
+  }));
+  g("btnGM")?.addEventListener("click",async()=>{
+    const fecha=v("fFM"), eqTr=v("fEM");
+    if(!fecha||!eqTr){alert("EQ/TR y fecha son obligatorios");return;}
+    const filas=[];
+    document.querySelectorAll("#tbMang tbody tr").forEach(tr=>{
+      const p=tr.querySelector(".fmP");
+      if(p) filas.push({
+        parcela:p.value||"", fecha1:tr.querySelector(".fmF1")?.value||"",
+        mangueras:tr.querySelector(".fmD")?.value||"",
+        fechaR:tr.querySelector(".fmFR")?.value||"",
+        reparadas:tr.querySelector(".fmR")?.value||""
+      });
+    });
+    const rec={id:APP.editRec?.id||Date.now(),tipo:"mangueras",fecha,eqTr,filas,creadoPor:APP.editRec?.creadoPor||APP.user.name};
+    const newRecs=APP.editRec?APP.records.map(r=>r.id===rec.id?rec:r):[...APP.records,rec];
+    LS.s("cache_recs",newRecs);
+    setApp({records:newRecs,modal:null,editRec:null});
+    if(APP.online) await sb.upsert("records",toDB(rec));
+    else LS.addQ({t:"ups",tb:"records",d:toDB(rec)});
+  });
+  g("btnCM")?.addEventListener("click",()=>setApp({modal:null,editRec:null}));
+
+  // ── COLABORADORES ───────────────────────────────────
+  g("btnCC")?.addEventListener("click",()=>setApp({modal:null}));
+  document.querySelectorAll(".btn-del-user").forEach(b=>b.addEventListener("click",async()=>{
+    if(!confirm("¿Eliminar este usuario?")) return;
+    const id=parseInt(b.dataset.id);
+    const newUsers=APP.users.filter(u=>u.id!==id);
+    LS.s("cache_users",newUsers);
+    setApp({users:newUsers,modal:"colabs"});
+    if(APP.online) await sb.del("usuarios",id);
+  }));
+  document.querySelectorAll(".btn-asignar").forEach(b=>b.addEventListener("click",()=>{
+    const u=APP.users.find(x=>x.id==b.dataset.id);
+    if(!u) return;
+    const eqsStr=prompt("EQs asignados (separados por coma, ej: 9.1,9.2,10.1)
+Vacío = todos los EQs
+Actuales: "+(u.eqs?.join(",")||"todos"),"");
+    if(eqsStr===null) return;
+    const eqs=eqsStr.trim()?eqsStr.split(",").map(e=>e.trim()).filter(e=>EQS.includes(e)):[];
+    const updUser={...u,eqs};
+    const newUsers=APP.users.map(x=>x.id===u.id?updUser:x);
+    LS.s("cache_users",newUsers);
+    setApp({users:newUsers,modal:"colabs"});
+    if(APP.online) sb.upsert("usuarios",updUser);
+  }));
+}
+
+// ═══════════════════════════════════════════════════════
+//  INICIALIZACIÓN
+// ═══════════════════════════════════════════════════════
+window.addEventListener("online",()=>{ setApp({online:true}); syncQueue(); });
+window.addEventListener("offline",()=>setApp({online:false}));
+
+(async()=>{
+  // Cargar usuarios para poder loguear offline
+  if(navigator.onLine){
+    const usrs=await sb.get("usuarios","select=*");
+    if(Array.isArray(usrs)&&usrs.length>0){ LS.s("cache_users",usrs); APP.users=usrs; }
+  } else {
+    APP.users=LS.g("cache_users")||[];
+  }
+  // Restaurar sesión
+  const session=LS.g("session");
+  if(session?.email){
+    APP.user=session;
+    APP.screen="app";
+    loadAll();
+  } else {
+    render();
+  }
+})();
+</script>
+</body>
+</html>
